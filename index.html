@@ -57,24 +57,13 @@ function authError(e){
  return e;
 }
 async function authGet(p){try{return await get(p)}catch(e){throw authError(e)}}
-function phoneCode(phone,type='sms'){
- modal('<h2>Нөмірді растау</h2><p class="muted">'+esc(phone)+' нөміріне жіберілген SMS кодты енгізіңіз.</p><form id="otp-form"><label>SMS код<input name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"></label><button class="primary" type="submit">Растау</button></form><div class="row"><button class="text" id="resend-code" type="button">Кодты қайта жіберу</button><button class="text" id="back-auth" type="button">Артқа</button></div>');
- form('otp-form',async f=>{
-  const result=await authGet(db.auth.verifyOtp({phone,token:String(f.get('token')).trim(),type}));
-  close();if(result.session){toast('Нөмір расталды. Қош келдіңіз!');sessionChange().catch(err)}
- });
- $('back-auth').onclick=()=>auth();
- $('resend-code').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{
-  await authGet(db.auth.resend({type,phone}));toast('SMS қайта жіберілді.');
- }catch(ex){err(ex)}finally{setTimeout(()=>{btn.disabled=false},60000)}};
-}
 function auth(register=false,mode='phone'){
  if(!ready())return;
  const regFields=register?'<label>Аты-жөні *<input name="name" required maxlength="100" autocomplete="name"></label><label>Қала<select name="city">'+options(CITIES,'Қызылорда')+'</select></label><label>Рөл<select name="role"><option value="client">Қызмет пайдаланушы</option><option value="provider">Қызмет көрсетуші</option></select></label>':'';
  const phoneField='<label>Телефон нөмірі *<input name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+7 700 123 45 67" maxlength="25" required></label>';
  const emailField='<label>Электрондық пошта'+(register?' <small class="muted">(міндетті емес)</small>':' *')+'<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="example@mail.kz" '+(register?'':'required')+'></label>';
  const switchMode=register?'':'<div class="row"><button type="button" id="auth-phone-mode" class="'+(mode==='phone'?'primary':'outline')+'">Телефонмен</button><button type="button" id="auth-email-mode" class="'+(mode==='email'?'primary':'outline')+'">Поштамен</button></div>';
- modal('<h2>'+(register?'Тіркелу':'Қош келдіңіз!')+'</h2><p class="muted">'+(register?'Телефон нөміріңіз арқылы аккаунт ашыңыз. Пошта міндетті емес.':mode==='phone'?'Телефон нөмірі және құпиясөз арқылы кіріңіз.':'Бұрын пошта арқылы тіркелген болсаңыз, осы тәсілді пайдаланыңыз.')+'</p>'+switchMode+'<form id="auth-form">'+regFields+(register?phoneField+emailField:mode==='email'?emailField:phoneField)+'<label>Құпиясөз *<input name="password" type="password" minlength="8" required autocomplete="'+(register?'new-password':'current-password')+'" placeholder="Кемінде 8 таңба"></label><button type="submit" class="primary">'+(register?'Тіркелу':'Кіру')+'</button></form><button type="button" class="text" id="switch-auth">'+(register?'Аккаунтым бар · Кіру':'Аккаунтым жоқ · Тіркелу')+'</button>');
+ modal('<h2>'+(register?'Тіркелу':'Қош келдіңіз!')+'</h2><p class="muted">'+(register?'Телефон нөміріңіз бен құпиясөзді енгізіңіз. SMS код қажет емес. Пошта міндетті емес.':mode==='phone'?'Телефон нөмірі және құпиясөз арқылы кіріңіз.':'Бұрын пошта арқылы тіркелген болсаңыз, осы тәсілді пайдаланыңыз.')+'</p>'+switchMode+'<form id="auth-form">'+regFields+(register?phoneField+emailField:mode==='email'?emailField:phoneField)+'<label>Құпиясөз *<input name="password" type="password" minlength="8" required autocomplete="'+(register?'new-password':'current-password')+'" placeholder="Кемінде 8 таңба"></label><button type="submit" class="primary">'+(register?'Тіркелу':'Кіру')+'</button></form><button type="button" class="text" id="switch-auth">'+(register?'Аккаунтым бар · Кіру':'Аккаунтым жоқ · Тіркелу')+'</button>');
  $('switch-auth').onclick=()=>auth(!register);
  if(!register){$('auth-phone-mode').onclick=()=>auth(false,'phone');$('auth-email-mode').onclick=()=>auth(false,'email')}
  form('auth-form',async f=>{
@@ -84,12 +73,11 @@ function auth(register=false,mode='phone'){
    const data={name:String(f.get('name')).trim(),city:f.get('city'),role:f.get('role')};
    if(!data.name)throw new Error('Аты-жөніңізді енгізіңіз.');
    if(email)data.contact_email=email;
-   const result=await authGet(db.auth.signUp({phone,password,options:{data,channel:'sms'}}));
-   if(result.session){close();toast('Аккаунт ашылды');sessionChange().catch(err)}else{phoneCode(phone)}
+   const result=await authGet(db.auth.signUp({phone,password,options:{data}}));
+   if(!result.session)throw new Error('Тіркелу аяқталмады. Әкімші телефонды SMS арқылы растау талабын өшіруі керек.');close();toast('Аккаунт ашылды');sessionChange().catch(err)
   }else{
    const credential=mode==='email'?{email:String(f.get('email')).trim(),password}:{phone:kzPhone(f.get('phone')),password};
-   try{await authGet(db.auth.signInWithPassword(credential));close();toast('Қош келдіңіз!');sessionChange().catch(err)}
-   catch(ex){if(ex?.code==='phone_not_confirmed'&&credential.phone){await authGet(db.auth.resend({type:'sms',phone:credential.phone}));phoneCode(credential.phone)}else throw ex}
+   await authGet(db.auth.signInWithPassword(credential));close();toast('Қош келдіңіз!');sessionChange().catch(err)
   }
  });
 }
